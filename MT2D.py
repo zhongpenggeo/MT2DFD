@@ -14,6 +14,20 @@ import numpy as np
 import scipy.sparse as scipa 
 import scipy.sparse.linalg as scilg
 import cmath as cm
+
+
+def _bicgstab_solve(mtx, rhs, preconditioner, rtol=1e-9):
+    try:
+        result, info = scilg.bicgstab(mtx, rhs, rtol=rtol, M=preconditioner)
+    except TypeError:
+        result, info = scilg.bicgstab(mtx, rhs, tol=rtol, M=preconditioner)
+    if info != 0:
+        raise RuntimeError(f"bicgstab failed to converge: info={info}")
+    if not np.all(np.isfinite(result)):
+        raise RuntimeError("bicgstab returned non-finite values")
+    return result
+
+
 class MT2DFD(object):
     #define the forwardmodeling of magnetotelluric
     
@@ -147,6 +161,8 @@ class MT2DFD(object):
                 phsyx[kf] = phstm
             return rhoxy,phsxy,Zxy, rhoyx,phsyx,Zyx
 
+        raise ValueError("mode must be one of: TE, TM, TETM")
+
     def mt2dte(self,freq,dy,dz,sig):
         omega = 2.0*np.pi*freq
         ny = self.ny-1
@@ -231,7 +247,7 @@ class MT2DFD(object):
         ilu = scilg.spilu(mtxA, drop_tol= 1e-7)
         M = scilg.LinearOperator(ilu.shape, ilu.solve)
         # M = spar.diags(1. / mtx1, offsets = 0, format = 'csc')       
-        ex, exitCode = scilg.bicgstab(mtxA, rhs, tol = 1e-09, M = M)
+        ex = _bicgstab_solve(mtxA, rhs, M)
         ex = ex.reshape(nz-1,ny-1,order='F')
         ex1d[1:nz,1:ny] = ex
         ex = ex1d
@@ -296,8 +312,8 @@ class MT2DFD(object):
         #     # for i in range(0,nz+1):
         #     hx1d[0:nz+1,kj] = mt1dtm[0:nz+1,0]
         # supposed that field change linearly in the top and bottom
-        hx_l = self.mt1dte(freq,dz,sig[:,0])
-        hx_r = self.mt1dte(freq,dz,sig[:,-1])
+        hx_l = self.mt1dtm(freq,dz,sig[:,0])
+        hx_r = self.mt1dtm(freq,dz,sig[:,-1])
         hx1d[:,0] = hx_l.flatten() 
         hx1d[:,-1] = hx_r.flatten()
         hx1d[0,:] = np.linspace(hx_l[0,0],hx_r[0,0],ny+1)
@@ -326,7 +342,7 @@ class MT2DFD(object):
         M = scilg.LinearOperator(ilu.shape, ilu.solve)
         # M = spar.diags(1. / mtx1, offsets = 0, format = 'csc')
         
-        hx, exitCode = scilg.bicgstab(mtxA, rhs, tol = 1e-09, M = M)
+        hx = _bicgstab_solve(mtxA, rhs, M)
         hx = hx.reshape(nz-1,ny-1,order='F')
         hx1d[1:nz,1:ny] = hx
         hx = hx1d
@@ -484,7 +500,7 @@ class MT2DFD(object):
         M = scilg.LinearOperator(ilu.shape, ilu.solve)
         # M = spar.diags(1. / mtx1, offsets = 0, format = 'csc')
         
-        ex, exitCode = scilg.bicgstab(mtxA, rhs, tol = 1e-09, M = M)
+        ex = _bicgstab_solve(mtxA, rhs, M)
         ex = np.array(np.vstack(([1.0],ex.reshape(-1,1))),dtype=complex)
         return ex
 
@@ -522,8 +538,8 @@ class MT2DFD(object):
         M = scilg.LinearOperator(ilu.shape, ilu.solve)
         # M = spar.diags(1. / mtx1, offsets = 0, format = 'csc')
         
-        hy, exitCode = scilg.bicgstab(mtxA, rhs, tol = 1e-09, M = M)
-        hy0 = np.vstack((np.complex(1,0),hy.reshape(-1,1)))
+        hy = _bicgstab_solve(mtxA, rhs, M)
+        hy0 = np.vstack((complex(1.0, 0.0),hy.reshape(-1,1)))
         return hy0    
     
 
